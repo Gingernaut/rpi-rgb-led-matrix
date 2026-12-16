@@ -39,6 +39,8 @@ cdef extern from "led-matrix.h" namespace "rgb_matrix":
       bool do_gpio_init
       const char *drop_priv_user
       const char *drop_priv_group
+      int slowdown_data
+      int slowdown_clock
 
 
     RGBMatrix *CreateMatrixFromOptions(Options &options, RuntimeOptions runtime_options)

@@ -711,11 +711,24 @@ RGBMatrix *RGBMatrix::CreateFromOptions(const RGBMatrix::Options &options,
 
   // For the Pi4, we might need 2, maybe up to 4. Let's open up to 5.
   // on supported architectures, -1 will emit memory barier (DSB ST) after GPIO write
-  if (runtime_options.gpio_slowdown < (LED_MATRIX_ALLOW_BARRIER_DELAY ? -1 : 0)
-      || runtime_options.gpio_slowdown > 60) {
+  if (runtime_options.gpio_slowdown < LED_MATRIX_MIN_GPIO_SLOWDOWN
+      || runtime_options.gpio_slowdown > LED_MATRIX_MAX_SLOWDOWN) {
     fprintf(stderr, "--led-slowdown-gpio=%d is outside usable range\n",
             runtime_options.gpio_slowdown);
     return NULL;
+  }
+  int slowdown_data = runtime_options.slowdown_data;
+  int slowdown_clock = runtime_options.slowdown_clock;
+  if (slowdown_data != -1 || slowdown_clock != -1) {
+    if (slowdown_data == -1) slowdown_data = runtime_options.gpio_slowdown;
+    if (slowdown_clock == -1) slowdown_clock = runtime_options.gpio_slowdown;
+    if (slowdown_data < 0 || slowdown_data > LED_MATRIX_MAX_SLOWDOWN
+        || slowdown_clock < 0 || slowdown_clock > LED_MATRIX_MAX_SLOWDOWN) {
+      fprintf(stderr, "--led-slowdown-data and --led-slowdown-clock must be "
+              "in 0..%d (if only one is given, the other is "
+              "--led-slowdown-gpio)\n", LED_MATRIX_MAX_SLOWDOWN);
+      return NULL;
+    }
   }
   if (runtime_options.rp1_pio != 0 && runtime_options.rp1_pio != 1) {
     fprintf(stderr, "--led-rp1-pio=%d is outside usable range 0..1\n",
@@ -734,6 +747,11 @@ RGBMatrix *RGBMatrix::CreateFromOptions(const RGBMatrix::Options &options,
       && Rp1PioShouldActivate(options.hardware_mapping,
                               options.row_address_type,
                               options.parallel);
+  if ((use_rp1_rio || use_rp1_pio) && slowdown_data != -1) {
+    fprintf(stderr, "--led-slowdown-data and --led-slowdown-clock are not "
+            "supported on Pi 5-family boards\n");
+    return NULL;
+  }
   if (use_rp1_rio) {
     Rp1RioSetGpioSlowdown(runtime_options.gpio_slowdown);
   }
@@ -766,7 +784,8 @@ RGBMatrix *RGBMatrix::CreateFromOptions(const RGBMatrix::Options &options,
 
   // C wrapper implementation is at file scope; use local reference `io`.
   if (runtime_options.do_gpio_init && !use_rp1_pio && !use_rp1_rio
-      && !io.Init(runtime_options.gpio_slowdown)) {
+      && !io.Init(runtime_options.gpio_slowdown,
+                  slowdown_data, slowdown_clock)) {
     fprintf(stderr, "Must run as root to be able to access /dev/mem\n"
             "Prepend 'sudo' to the command\n");
     return NULL;
